@@ -265,6 +265,18 @@ er() {
 rv() {
   (
     limo_sc_source_ros || return
+    # Same transport as rr (exam_host.sh), whatever this shell had: otherwise RViz
+    # can miss /map and /scan (12-09: ROS_LOCALHOST_ONLY 0 vs 1).
+    if [ "${LIMO_RR_TRANSPORT:-}" = cyclone_lo ]; then
+      export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_LOCALHOST_ONLY=0
+      export CYCLONEDDS_URI="file://$LIMO_SC_REPO/real/config/dds/cyclonedds_lo.xml"
+      export FASTRTPS_DEFAULT_PROFILES_FILE="$LIMO_SC_REPO/real/config/dds/fastdds_lo.xml"
+    else
+      export RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_LOCALHOST_ONLY=1
+      unset CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE
+    fi
+    export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+    echo "== rv  RMW=$RMW_IMPLEMENTATION ROS_LOCALHOST_ONLY=$ROS_LOCALHOST_ONLY (rr 과 같게)"
     if ! command -v rviz2 >/dev/null 2>&1; then
       echo 'rviz2 가 없다. 로봇 호스트 터미널에서 실행한다' >&2
       return 1
