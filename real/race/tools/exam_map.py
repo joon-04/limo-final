@@ -59,11 +59,36 @@ def copy_map(src, dest_dir):
         shutil.copyfile(image_path, out_image)
     meta['image'] = image_name
     with open(out_yaml, 'w') as fh:
-        yaml.safe_dump(meta, fh, default_flow_style=None, sort_keys=False,
-                       allow_unicode=True)
+        try:
+            yaml.safe_dump(meta, fh, default_flow_style=None, sort_keys=False,
+                           allow_unicode=True)
+        except TypeError:  # PyYAML < 5.1 (LIMO1 host, Ubuntu 18.04) has no sort_keys
+            fh.seek(0)
+            fh.truncate()
+            yaml.safe_dump(meta, fh, default_flow_style=None, allow_unicode=True)
+    stale = retire_stale_path(dest_dir)
     return {'yaml_in': yaml_path, 'image_in': image_path, 'yaml_out': out_yaml,
             'image_out': out_image, 'resolution': meta['resolution'],
-            'origin': meta['origin']}
+            'origin': meta['origin'], 'stale': stale}
+
+
+STALE = ('global_path.npz', '.path_session.json', 'start_pose.yaml')
+
+
+def retire_stale_path(dest_dir):
+    """A new map makes the old route invalid; move it aside so rr builds a new one.
+
+    Without this rr skips the path step (global_path.npz exists) and the race launch
+    then refuses with 'map or trajectory changed after PASS'."""
+    present = [n for n in STALE if os.path.exists(os.path.join(dest_dir, n))]
+    if not present:
+        return None
+    import time
+    old = os.path.join(dest_dir, 'old_' + time.strftime('%Y%m%d_%H%M%S'))
+    os.makedirs(old, exist_ok=True)
+    for name in present:
+        shutil.move(os.path.join(dest_dir, name), os.path.join(old, name))
+    return old
 
 
 def main(argv=None):
@@ -78,6 +103,8 @@ def main(argv=None):
     done = copy_map(args.source, dest)
     print('맵 YAML   %s -> %s' % (done['yaml_in'], done['yaml_out']))
     print('맵 이미지 %s -> %s' % (done['image_in'], done['image_out']))
+    if done.get('stale'):
+        print('이전 경로 파일 -> %s (새 맵이라 rr 이 경로를 다시 만든다)' % done['stale'])
     print('image: %s, resolution %s, origin %s'
           % (os.path.basename(done['image_out']), done['resolution'], done['origin']))
     print('다음: ep (경로 계산) -> er (주행)')

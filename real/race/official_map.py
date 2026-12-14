@@ -43,8 +43,23 @@ def _centre_topology(field, occupied, body_area_m2):
     holes = np.setdiff1d(np.arange(1, count + 1), border)
     sizes = rl.component_sizes(labels, count)
     holes = holes[np.argsort(sizes[holes])[::-1]]
-    if not len(holes) or (len(holes) > 1 and sizes[holes[0]] < 4 * sizes[holes[1]]):
-        raise ValueError('the map must show one closed track around a single inner boundary')
+    if len(holes) > 1 and sizes[holes[0]] < 4 * sizes[holes[1]]:
+        holes = _by_extent(labels, holes)
+    if not len(holes) or (len(holes) > 1 and _extent(labels, holes[0])
+                          < 3 * _extent(labels, holes[1])
+                          and sizes[holes[0]] < 4 * sizes[holes[1]]):
+        bridged = _bridge_inner_pieces(free, occupied, labels, holes, field.resolution)
+        if bridged is None:
+            raise ValueError('the map must show one closed track around a single inner boundary'
+                             ' (%d inner pieces%s, none could be joined across a gap of %.2f m'
+                             ' or less)' % (len(holes), _piece_sizes(sizes, holes, field),
+                                            INNER_GAP_MAX_M))
+        free, inner = bridged
+        wall = np.argwhere(inner & occupied)
+        if not len(wall):
+            raise ValueError('the inner boundary is unobserved')
+        row, col = wall[0]
+        return free, inner, rl.pixel_to_world(col, row, *_geometry(field))
     inner = labels == holes[0]
     wall = np.argwhere(inner & occupied)
     if not len(wall):
@@ -56,6 +71,96 @@ def _centre_topology(field, occupied, body_area_m2):
             raise ValueError('the track contains an unobserved area larger than the vehicle footprint')
         free |= np.isin(labels, holes[1:])
     return free, inner, inside
+
+
+# A provided map often shows a thin inner wall as several pieces (the lidar misses
+# short stretches of a low or thin divider).  Gaps up to this width are closed
+# before the midline is traced.  0.4 m is about the car's width (PRO 0.31 m) plus
+# a margin: a narrower gap cannot be driven through, so closing it changes no
+# route the car could take.  A wider opening is treated as real and refused - two
+# islands with a drivable gap between them is the ambiguous figure-eight case.
+INNER_GAP_MAX_M = 0.4
+# The closed inner boundary must leave at least this much corridor to the outer wall.
+INNER_CORRIDOR_MIN_M = 0.35
+
+
+def _extent(labels, label):
+    rows, cols = np.nonzero(labels == label)
+    return math.hypot(rows.max() - rows.min() + 1, cols.max() - cols.min() + 1)
+
+
+def _by_extent(labels, holes):
+    """Order enclosed components by how far they reach (bounding-box diagonal).
+
+    A thin inner divider has little area but spans the track; a box or cone on the
+    provided map has comparable area but is compact.  If one component reaches at
+    least 3x as far as any other it is the inner boundary and the rest are islands
+    (handled below exactly like the small extra holes of the area rule)."""
+    ext = np.array([_extent(labels, h) for h in holes])
+    return holes[np.argsort(ext)[::-1]]
+
+
+def _piece_sizes(sizes, holes, field):
+    if not len(holes):
+        return ''
+    areas = ', '.join('%.2f' % (sizes[h] * field.resolution ** 2) for h in holes[:5])
+    return ' of %s m2' % areas
+
+
+def _grow(mask, k):
+    """Cells within k pixels of mask (mask included)."""
+    if k <= 0:
+        return mask.copy()
+    return _distance(~mask, k + 1) <= k
+
+
+def _bridge_inner_pieces(free, occupied, labels, holes, resolution):
+    """Join the pieces of a broken inner boundary into one, or return None.
+
+    Grow the non-free cells by k pixels for k = 1, 2, ... until the grown map has
+    exactly one dominant enclosed component (the 4x rule used above).  The original
+    pieces inside it are joined by a morphological closing of radius k (grow, then
+    shrink), which fills the gaps between them but keeps their shape elsewhere.
+    The joined boundary must keep INNER_CORRIDOR_MIN_M of corridor to the outer wall,
+    otherwise the corridor itself, not a gap, was closed."""
+    k_max = int(math.ceil(INNER_GAP_MAX_M / 2.0 / resolution))
+    nonfree = ~free
+    hole_set = set(int(h) for h in holes)
+    for k in range(1, k_max + 1):
+        grown = _grow(nonfree, k)
+        glabels, gcount = rl.label_components(grown, diagonal=False)
+        border = np.r_[glabels[0], glabels[-1], glabels[:, 0], glabels[:, -1]]
+        ghole = np.setdiff1d(np.arange(1, gcount + 1), border)
+        if not len(ghole):
+            return None
+        gsizes = rl.component_sizes(glabels, gcount)
+        ghole = ghole[np.argsort(gsizes[ghole])[::-1]]
+        if len(ghole) > 1 and gsizes[ghole[0]] < 4 * gsizes[ghole[1]]:
+            ghole = _by_extent(glabels, ghole)
+            if _extent(glabels, ghole[0]) < 3 * _extent(glabels, ghole[1]):
+                continue
+        region = glabels == ghole[0]
+        pieces = np.intersect1d(np.unique(labels[region & nonfree]), list(hole_set))
+        if len(pieces) < 2:
+            continue
+        inner0 = np.isin(labels, pieces)
+        closed = _grow(inner0, k)
+        closed = ~_grow(~closed, k) | inner0
+        outer = nonfree & ~np.isin(labels, list(hole_set))
+        gap_px = _distance(~outer, int(math.ceil(INNER_CORRIDOR_MIN_M / resolution)) + 2)
+        if (gap_px[closed] * resolution < INNER_CORRIDOR_MIN_M).any():
+            return None
+        others = np.array(sorted(hole_set - set(int(p) for p in pieces)), dtype=int)
+        out_free = free & ~closed
+        if len(others):
+            if not np.isin(others, labels[occupied]).all():
+                raise ValueError('the track contains an unobserved area larger than the '
+                                 'vehicle footprint')
+            out_free |= np.isin(labels, others) & ~closed
+        print('official map: the inner boundary was in %d pieces; joined gaps up to %.2f m '
+              '(closing radius %d px)' % (len(pieces), 2 * k * resolution, k), flush=True)
+        return out_free, closed
+    return None
 
 
 def local_obstacle_map(field, occupied, body_area_m2):
