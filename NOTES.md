@@ -1754,3 +1754,16 @@ inner boundary` 로 거부됐다. 시험도 제공 맵만 쓰므로 같은 모�
 - 검증: 합성 맵 `test_official_gaps.py`(틈 0.10~0.35 m 통과·경로가 칸막이를 돌아감·벽 여유 0.425 m,
   0.6/1.2 m 틈 거부, 상자 섞인 경우 통과), 합성 맵 전체 `precompute_real --fast` PASS(LIMO1·PRO).
   `test_map_session` 은 rclpy 없는 항목 전부 통과(변경 전과 같음). **실제 p1g 맵으로는 아직 확인 못 했다.**
+
+## 28. 뒤에서 오는 물체는 무시 · 최종 검사 예산 설정화 (2026-12-14, 브랜치 `reloc-v2`, 실차 미검증)
+
+- 12-14 공지: 시험 방에는 우리 차·상대 차 1대·무작위 장애물만 있다. 뒤에서 다가오는 물체는 상대의 몫이다.
+  그런데 `DynamicGuard.assess_motion` · 최종 명령 검사 · Frenet 은 **모든** 움직이는 트랙을 시간 예측으로 검사해서,
+  뒤에서 더 빠르게 오는 차가 있으면 감속·정지를 골랐다(정지가 오히려 추돌을 부른다).
+- `obstacles.behind_ids`: 차 중심에서 진행 방향으로 `-(차 길이/2 + ignore_behind_m)` 보다 뒤에 있는 **움직이는** 트랙을
+  동적 검사 세 곳(플래너 dynamic_obstacles·dynamic_tracks, assess_motion, 스냅샷→최종 검사)에서 뺀다. 정적 트랙은 그대로.
+  옆에 나란히 있는(뒤 범퍼와 겹치는) 차는 계속 검사한다. `obs2.dynamic.ignore_behind_m: 0.05`, -1 이면 끔.
+- 최종 명령 검사 예산 12 ms 를 `obs2.final_guard_budget_s` 로 뺐다. PRO 0.012(변화 없음), LIMO1 0.06
+  (12-13 Nano 에서 'final command trajectory timed out' 으로 계속 정지).
+- 테스트 `test_ignore_behind.py`(순수 함수). 노드 통합은 이 환경에 ROS 가 없어 실행 검증 못 함 — 실차에서
+  `ignoring N moving track(s) behind the car` 로그로 확인.

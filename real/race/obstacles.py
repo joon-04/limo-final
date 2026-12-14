@@ -595,6 +595,28 @@ class PathMotion:
         return px, py
 
 
+def behind_ids(tracks, pose, body_len, margin_m):
+    """Ids of moving tracks wholly behind the car (2026-12-14).
+
+    A track whose centre is more than half a body length + margin_m behind the
+    car's centre, measured along the car's heading, cannot be hit by driving
+    forward; one closing from behind is the other car's to avoid (rear-ending is
+    the follower's penalty).  Braking for it only invites the collision, so such
+    tracks are dropped from every dynamic check.  margin_m < 0 disables this."""
+    if pose is None or margin_m < 0:
+        return set()
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    limit = -(0.5 * float(body_len) + float(margin_m))
+    out = set()
+    for t in tracks:
+        if getattr(t, 'static', False) and not getattr(t, 'motion_hint', False):
+            continue
+        p = t.pos()
+        if (p[0] - pose[0]) * c + (p[1] - pose[1]) * s < limit:
+            out.add(t.id)
+    return out
+
+
 def moving_trajectory_safety(traj, objects, length, width, margin, age=0., predict=None):
     """Check time-matched moving circles against a solid vehicle rectangle."""
     if traj is None or len(traj)<2:

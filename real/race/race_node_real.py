@@ -959,6 +959,12 @@ class RaceNodeReal(Node):
         self.dyn_steer = bool(o2.get('dynamic', {}).get('steer_around', True))
         self.dyn_same_cos = float(o2.get('dynamic', {}).get('same_dir_cos', 0.6))
         self.wall_base = float(o2.get('wall_base_m', 0.12))
+        self.ignore_behind_m = float((o2.get('dynamic', {}) or {}).get('ignore_behind_m', 0.05))
+        # Final command check budget.  12 ms fits the PRO (Orin); the LIMO1's Jetson
+        # Nano runs out of it on nearly every tick ('final command trajectory timed
+        # out', 2026-12-13), so its config raises it.
+        self.guard_budget_s = float(o2.get('final_guard_budget_s', 0.012))
+        self.behind_ignored = 0
         self.wall_cap = float(o2.get('wall_cap_m', 0.60))
         self.yaw_sigma_floor = float(o2.get('yaw_sigma_floor_rad', 0.0175))
         self.yaw_sigma_max = float(o2.get('yaw_sigma_max_rad', 0.0698))
@@ -1583,6 +1589,14 @@ class RaceNodeReal(Node):
         statics = [t for t in confirmed if t.static]
         dynamics = [t for t in confirmed if not t.static]
         motion_tracks = [t for t in confirmed if not t.static or t.motion_hint]
+        behind = ob.behind_ids(motion_tracks, pose, self.body_len, self.ignore_behind_m)
+        if behind:
+            motion_tracks = [t for t in motion_tracks if t.id not in behind]
+            self.behind_ignored += 1
+            if now - getattr(self, '_behind_log', 0.0) > 2.0:
+                self._behind_log = now
+                self.log('ignoring %d moving track(s) behind the car' % len(behind))
+        front = [t for t in confirmed if t.id not in behind]
         self.n_tracks = len(tracks)
         self.n_static = len(statics)
         self.n_dynamic = len(dynamics)
@@ -1640,7 +1654,7 @@ class RaceNodeReal(Node):
             _plan_extra['dynamic_tracks'] = [
                 dict(id=t.id, x=float(t.x[0]), y=float(t.x[1]), vx=float(t.x[2]), vy=float(t.x[3]),
                      r=max(t.radius(), .1), static=bool(t.static),
-                     disp=float(getattr(t, 'displacement', 0.0))) for t in confirmed]
+                     disp=float(getattr(t, 'displacement', 0.0))) for t in front]
         idxs, off, cap, info = self.planner.plan(
             _plan_idx, n_ahead, 5, plan_obs, _prev_offset, self.speed_max,
             pose=pose, v=_plan_v, kappa0=_plan_kappa, prev_cap=_prev_cap,
@@ -1728,7 +1742,7 @@ class RaceNodeReal(Node):
             intended=min(max(intended,self.v_min)*self.v_gain,self.speed_max,plan_limit)
             new_dyn = self.dynguard.assess_motion(
                 ego_factory,max(0.,intended),
-                confirmed,age=max(0.,time.time()-scan_t))
+                front,age=max(0.,time.time()-scan_t))
             self.dyn = new_dyn
             if self.dyn['conflict'] and now - getattr(self, '_dyn_log', 0.0) > 1.0:
                 self._dyn_log = now
@@ -2791,7 +2805,7 @@ class RaceNodeReal(Node):
             mapped_near = snap.mapped_pts[distance <= reach]
         if v_cmd > 1e-6 and snap is not None and (rejoining or self.bcreep_active
                 or snap.dynamic_obstacles or len(mapped_near)):
-            deadline=time.monotonic()+.012
+            deadline=time.monotonic()+self.guard_budget_s
             horizon=self.dynguard.horizon_s
             accel=float(self.cfg['limits']['a_long_max'])
             def actual_rollout(initial_speed, acceleration_limited):
