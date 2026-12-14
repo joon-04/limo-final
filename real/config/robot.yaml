@@ -424,3 +424,7 @@ race:
       cost_max_m: 0.14
       margin_min_m: 0.05
       separate_m: 4.0
+      mode: v2              # legacy = 12-12 search (rollback switch)
+      v2_tau_m: 0.2
+      v2_cost_max_m: 0.14
+      v2_margin_min_m: 0.03

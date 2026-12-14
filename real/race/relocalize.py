@@ -24,6 +24,18 @@ DEFAULTS = {
     'cost_max_m': 0.14,
     'margin_min_m': 0.05,
     'separate_m': 2.0,
+    # v2 (2026-12-13): wider grid, truncated cost without trimming, both
+    # finalists refined before the ambiguity test.  'legacy' restores the
+    # 12-12 search exactly.
+    'mode': 'v2',
+    'v2_lat_offsets_m': [-0.4, -0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4],
+    'v2_yaw_offsets_rad': [-0.35, -0.2625, -0.175, -0.0875, 0.0, 0.0875, 0.175,
+                           0.2625, 0.35],
+    'v2_tau_m': 0.2,
+    'v2_trim': 1.0,
+    'v2_cost_max_m': 0.14,
+    'v2_margin_min_m': 0.03,
+    'v2_chunk': 1500,
 }
 
 
@@ -121,6 +133,13 @@ def refine(field, inside, pose, r, a, lidar, cfg):
 
 def search(field, path_xy, path_heading, ranges, angles, lidar, cfg=None, inside=None):
     cfg = config(cfg)
+    if str(cfg.get('mode', 'v2')) == 'v2':
+        return search_v2(field, path_xy, path_heading, ranges, angles, lidar, cfg, inside)
+    return search_legacy(field, path_xy, path_heading, ranges, angles, lidar, cfg, inside)
+
+
+def search_legacy(field, path_xy, path_heading, ranges, angles, lidar, cfg=None, inside=None):
+    cfg = config(cfg)
     out = {'ok': False, 'why': '', 'pose': None, 'cost': float('inf'),
            'runner_cost': float('inf'), 'margin': 0.0, 'idx': -1, 'runner_idx': -1,
            'beams': 0, 'candidates': 0}
@@ -166,6 +185,134 @@ def search(field, path_xy, path_heading, ranges, angles, lidar, cfg=None, inside
     if out['margin'] < float(cfg['margin_min_m']):
         out['why'] = ('two places on the track match almost equally (%.3f m apart in cost, '
                       'need %.3f m)' % (out['margin'], float(cfg['margin_min_m'])))
+        return out
+    out['ok'] = True
+    out['why'] = 'matched at path index %d' % bi
+    return out
+
+
+def pose_costs(field, inside, poses, r, a, lidar, tau, trim=1.0, chunk=1500):
+    """Vectorised match cost for many poses: mean of min(d, tau) over the beams.
+
+    d is the distance from each scan point to the nearest map boundary.  Unlike
+    the legacy cost the worst 20 % of points are kept by default: on a wrong pose
+    those are exactly the points that disagree with the map, and min(d, tau)
+    already bounds what an unmapped object (opponent, cone) can add."""
+    poses = np.asarray(poses, dtype=np.float64).reshape(-1, 3)
+    out = np.empty(len(poses))
+    lx, ly, lyaw = lidar
+    r = np.asarray(r, dtype=np.float64)
+    a = np.asarray(a, dtype=np.float64)
+    keep = max(1, int(float(trim) * len(r)))
+    step = max(1, int(chunk))
+    for lo in range(0, len(poses), step):
+        p = poses[lo:lo + step]
+        c, s = np.cos(p[:, 2]), np.sin(p[:, 2])
+        mx = p[:, 0] + c * lx - s * ly
+        my = p[:, 1] + s * lx + c * ly
+        ang = p[:, 2:3] + lyaw + a[None, :]
+        x = mx[:, None] + r[None, :] * np.cos(ang)
+        y = my[:, None] + r[None, :] * np.sin(ang)
+        d = boundary_distance(field, inside, x.ravel(), y.ravel()).reshape(x.shape)
+        d = np.minimum(d, float(tau))
+        if keep < d.shape[1]:
+            d = np.partition(d, keep - 1, axis=1)[:, :keep]
+        out[lo:lo + step] = d.mean(axis=1)
+    return out
+
+
+def candidate_grid(path_xy, path_heading, step_m, lats, yaws):
+    ds = float(np.mean(np.hypot(np.diff(path_xy[:, 0]), np.diff(path_xy[:, 1]))))
+    stride = max(1, int(round(float(step_m) / max(ds, 1e-6))))
+    idx = np.arange(0, len(path_xy), stride)
+    lat, yaw = np.meshgrid(np.asarray(lats, float), np.asarray(yaws, float), indexing='ij')
+    lat, yaw = lat.ravel(), yaw.ravel()
+    ii = np.repeat(idx, len(lat))
+    ll = np.tile(lat, len(idx))
+    yy = np.tile(yaw, len(idx))
+    h = np.asarray(path_heading, float)[ii]
+    poses = np.stack([path_xy[ii, 0] - np.sin(h) * ll, path_xy[ii, 1] + np.cos(h) * ll,
+                      np.arctan2(np.sin(h + yy), np.cos(h + yy))], axis=1)
+    return ii, poses, ds
+
+
+_STEPS = np.array([(dx, dy, da) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                   for da in (-1, 0, 1) if (dx, dy, da) != (0, 0, 0)], dtype=np.float64)
+
+
+def refine_v2(field, inside, pose, r, a, lidar, cfg):
+    tau, trim = float(cfg['v2_tau_m']), float(cfg['v2_trim'])
+    best = np.asarray(pose, dtype=np.float64)
+    cost = float(pose_costs(field, inside, best[None], r, a, lidar, tau, trim)[0])
+    lat, yaw = float(cfg['refine_lat_m']), float(cfg['refine_yaw_rad'])
+    for _ in range(max(1, int(cfg['refine_steps'])) + 1):
+        for _rep in range(3):
+            cand = best[None, :] + _STEPS * np.array([lat, lat, yaw])
+            cc = pose_costs(field, inside, cand, r, a, lidar, tau, trim)
+            k = int(np.argmin(cc))
+            if cc[k] >= cost:
+                break
+            cost, best = float(cc[k]), cand[k].copy()
+        lat *= 0.5
+        yaw *= 0.5
+    best[2] = rl.wrap(float(best[2]))
+    return best, cost
+
+
+def search_v2(field, path_xy, path_heading, ranges, angles, lidar, cfg=None, inside=None):
+    """Place the car on the track from one stationary scan, or refuse.
+
+    Accept only if (1) the best pose's v2 cost is under v2_cost_max_m, (2) the best
+    pose found at least separate_m along the path away is worse by v2_margin_min_m
+    after both are refined, and (3) the legacy cost of the answer is still under
+    cost_max_m, so everything downstream (self check, go) sees the same gate."""
+    cfg = config(cfg)
+    out = {'ok': False, 'why': '', 'pose': None, 'cost': float('inf'),
+           'runner_cost': float('inf'), 'margin': 0.0, 'idx': -1, 'runner_idx': -1,
+           'beams': 0, 'candidates': 0, 'mode': 'v2', 'v2_cost': float('inf')}
+    r, a = thin_scan(ranges, angles, cfg)
+    out['beams'] = int(len(r))
+    if len(r) < 20:
+        out['why'] = 'only %d usable beams' % len(r)
+        return out
+    if inside is None:
+        inside = inside_field(field, max(float(cfg['cap_m']), float(cfg['v2_tau_m'])))
+    tau, trim = float(cfg['v2_tau_m']), float(cfg['v2_trim'])
+    ii, poses, ds = candidate_grid(path_xy, path_heading, cfg['step_m'],
+                                   cfg['v2_lat_offsets_m'], cfg['v2_yaw_offsets_rad'])
+    out['candidates'] = int(len(poses))
+    costs = pose_costs(field, inside, poses, r, a, lidar, tau, trim, cfg['v2_chunk'])
+    b = int(np.argmin(costs))
+    bi = int(ii[b])
+    pose, cost = refine_v2(field, inside, poses[b], r, a, lidar, cfg)
+    out['pose'] = [float(pose[0]), float(pose[1]), float(pose[2])]
+    out['v2_cost'] = float(cost)
+    out['idx'] = bi
+    n = len(path_xy)
+    gap = max(1, int(round(float(cfg['separate_m']) / max(ds, 1e-6))))
+    di = np.abs(ii - bi)
+    far = np.where(np.minimum(di, n - di) >= gap)[0]
+    if len(far):
+        k = int(far[np.argmin(costs[far])])
+        _, rcost = refine_v2(field, inside, poses[k], r, a, lidar, cfg)
+        out['runner_cost'] = float(rcost)
+        out['runner_idx'] = int(ii[k])
+        out['margin'] = float(rcost - cost)
+    else:
+        out['margin'] = float('inf')
+    legacy = pose_cost(field, inside, pose, r, a, lidar, cfg['cap_m'], cfg['trim'])
+    out['cost'] = float(legacy)
+    if cost > float(cfg['v2_cost_max_m']):
+        out['why'] = ('best match %.3f m is over the %.3f m limit'
+                      % (cost, float(cfg['v2_cost_max_m'])))
+        return out
+    if out['margin'] < float(cfg['v2_margin_min_m']):
+        out['why'] = ('two places on the track match almost equally (%.3f m apart in cost, '
+                      'need %.3f m)' % (out['margin'], float(cfg['v2_margin_min_m'])))
+        return out
+    if legacy > float(cfg['cost_max_m']):
+        out['why'] = ('best match %.3f m is over the %.3f m limit (legacy gate)'
+                      % (legacy, float(cfg['cost_max_m'])))
         return out
     out['ok'] = True
     out['why'] = 'matched at path index %d' % bi
