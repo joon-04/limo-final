@@ -842,6 +842,9 @@ class RaceNodeReal(Node):
         self.rejoin_clear = float(rj.get('clear_lat_err_m', 0.15))
         self.rejoin_clear_heading = float(rj.get('clear_heading_err_rad', .25))
         self.rejoin_speed = float(rj.get('speed_mps', 0.3))
+        # 12-14: prefer a target the car reaches nearly parallel to the path, so
+        # the planner can take over without a turn sharper than the steering.
+        self.rejoin_arrive_max = float(rj.get('arrive_heading_max_rad', 0.35))
         self.rejoin_ld = float(rj.get('lookahead_m', 0.22))
         self.rejoin_search_m = float(rj.get('search_ahead_m', 3.0))
         self.rejoin_horizon = float(rj.get('rollout_horizon_s', 5.0))
@@ -910,7 +913,7 @@ class RaceNodeReal(Node):
         self.tick_hist = []
         self.rejoin_blocked_since = None
         self.rejoin_why = {k: 0 for k in ('wall_cell', 'behind', 'kappa', 'path_clear',
-                                          'future_clear', 'budget')}
+                                          'future_clear', 'budget', 'arrive_heading')}
         self.rejoin_blocked_s_max = 0.0
         self.av_ld_min = float(ac.get('lookahead_min_m', self.ld_min))
         self.av_ld_base = float(ac.get('lookahead_base_m', self.ld_base))
@@ -2902,6 +2905,8 @@ class RaceNodeReal(Node):
             and math.isfinite(self.body_wall_clr) and 0.0 <= self.body_wall_clr
             and self.body_wall_clr < self.rejoin_margin + 0.03)
         self.rejoin_creep = False
+        steep = None
+        arrive_max = float(getattr(self, 'rejoin_arrive_max', 0.0) or 0.0)
         for pos, k in enumerate(order):
             # Always try one candidate per call, or a starved budget would set
             # the cursor back to where it already was and never advance.
@@ -2912,6 +2917,10 @@ class RaceNodeReal(Node):
                 self.rejoin_cursor = order[pos]
                 self.rejoin_cursor_resumes = getattr(self, 'rejoin_cursor_resumes', 0) + 1
                 rejoin_why_add(self, 'budget')
+                if steep is not None:
+                    # Out of time: a steep but safe target beats holding still.
+                    best = steep[1]
+                    self.rejoin_cursor = 1
                 break
             i = (self.nearest_idx + k) % self.n_path
             offset = 0.0 if snap_off is None else float(snap_off[i])
@@ -3000,11 +3009,24 @@ class RaceNodeReal(Node):
                 self.rejoin_rejects += 1
                 rejoin_why_add(self, 'future_clear')
                 continue
+            if arrive_max > 0.0:
+                # A pure-pursuit arc to the target turns the heading by twice
+                # the bearing of the target, so this is the arrival heading.
+                arrive = pose[2] + 2.0 * math.atan2(ly, along)
+                err = abs(math.atan2(math.sin(arrive - yaw), math.cos(arrive - yaw)))
+                if err > arrive_max:
+                    if steep is None or err < steep[0]:
+                        steep = (err, (i, d, kappa_need))
+                    rejoin_why_add(self, 'arrive_heading')
+                    continue
             best = (i, d, kappa_need)
             self.rejoin_cursor = 1
             break
         else:
             self.rejoin_cursor = 1
+            if steep is not None:
+                # Nothing ahead lines up within the limit: take the gentlest.
+                best = steep[1]
         if best is None and creep is not None:
             self.rejoin_creep = True
             self.wall_creep_events += 1
