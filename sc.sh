@@ -174,8 +174,28 @@ sp() {
 }
 
 rr() {
+  # rr            제공 맵(exam)으로 주행. 경로가 없으면 저장된 방향으로 자동 생성, 방향이 없으면 RViz 클릭
+  # rr ccw|cw     방향을 저장하고(반시계/시계) 경로를 RViz 없이 자동으로 만든 뒤 주행
+  # rr click      저장된 방향을 지우고 RViz 클릭 방식으로 되돌린다
+  # rr <맵이름>   다른 맵 (예: rr track)
   ( cd "$LIMO_SC_REPO" || return 1
-    bash real/race/tools/exam_host.sh "${1:-exam}" )
+    local map=exam dfile="$LIMO_SC_REPO/real/race/maps/exam/.direction"
+    case "${1:-}" in
+      ccw|cw)
+        mkdir -p "$(dirname "$dfile")" && echo "$1" > "$dfile"
+        echo "== rr [방향] $1 저장 ($( [ "$1" = ccw ] && echo 반시계 || echo 시계 ) 방향)" ;;
+      click)
+        rm -f "$dfile"; echo '== rr [방향] 지움 — 경로가 없으면 RViz 로 출발점을 찍는다' ;;
+      '') ;;
+      *) map="$1" ;;
+    esac
+    if [ "$map" = exam ] && [ -f "$dfile" ]; then
+      echo "== rr [방향] $(cat "$dfile") — 경로가 없거나 PASS 가 아니면 자동으로 만든다"
+    fi
+    if command -v nmcli >/dev/null 2>&1 && [ "$(nmcli radio wifi 2>/dev/null)" = enabled ]; then
+      echo '== rr [경고] 와이파이가 켜져 있다 — 시험이면 먼저 wf (규정: 경기 중 Wi-Fi 금지)'
+    fi
+    bash real/race/tools/exam_host.sh "$map" )
 }
 
 bye() {

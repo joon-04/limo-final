@@ -1796,3 +1796,15 @@ inner boundary` 로 거부됐다. 시험도 제공 맵만 쓰므로 같은 모�
 
 검증: 합성 맵 — 방향 충돌 FAIL, 좁은 링 WARN→FAIL(파일 치움), 정상 PASS→mc 재설치 후 path_ready True.
 `--search-first` 는 ROS 가 없어 실행 검증 못 함 — 실차 로그 `laser match: the car is at …` 로 확인.
+
+## 31. 경로 자동 생성·자동 적용 — `rr ccw` / `rr cw` (2026-12-14, 실차 미검증)
+
+- 질문: 시험 준비 30분 동안 맵을 받으면 경로가 저절로 적용되나? → **된다.** `rr` 한 번 안에서 경로 계산 →
+  `require_ready` 확인 → 주행 launch 가 같은 `maps/exam/global_path.npz` 를 읽는다. 따로 적용할 것은 없다.
+  다만 지금까지는 경로가 없으면 RViz 로 출발점을 찍어야 했다.
+- `rr ccw` / `rr cw`: 방향을 `maps/exam/.direction` 에 저장하고, 경로가 없거나 PASS 가 아니면
+  `offline_path.py` 로 **RViz 없이** 만든다(출발점 자동, PASS·방향 검사, LIMO1 은 --fast).
+  다음부터는 `rr` 만 쳐도 저장된 방향을 쓴다. `rr click` 은 방향을 지우고 RViz 방식으로 되돌린다.
+- 차의 실제 위치는 라이다 탐색(30절 `--search-first`)이 잡는다. 실패하면 `rv` 로 찍고 `pose`.
+- `rr` 이 와이파이가 켜져 있으면 경고한다.
+- 검증: exam_drive 의 경로 블록만 떼어 PRO 설정으로 실행 → 자동 PASS(약 80 s, x86) → 다시 실행 시 "미리 만든 PASS 경로를 쓴다".

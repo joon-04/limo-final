@@ -123,6 +123,24 @@ case "$DRIVE_PATH_STATE" in
   ready) say '미리 만든 PASS 경로를 쓴다 — 경로 단계를 건너뛴다' ;;
   stale*) say "쓸 수 없는 옛 경로를 치웠다 (${DRIVE_PATH_STATE#stale }) — 경로를 다시 만든다" ;;
 esac
+DRIVE_DIR_FILE="$DRIVE_REPO/real/race/maps/exam/.direction"
+if [ "$DRIVE_MAP" = exam ] && [ ! -f "$DRIVE_REPO/real/race/maps/exam/global_path.npz" ] \
+   && [ -f "$DRIVE_DIR_FILE" ]; then
+  # rr ccw / rr cw: build the path with no RViz click (2026-12-14).  The start is
+  # picked on the track automatically; it only orients the loop - the laser search
+  # places the car wherever it stands.
+  DRIVE_DIR="$(tr -d '[:space:]' < "$DRIVE_DIR_FILE")"
+  case "$DRIVE_DIR" in ccw|cw) ;; *) die "$DRIVE_DIR_FILE 에 ccw 또는 cw 가 아니라 '$DRIVE_DIR' 이 있다 — rr ccw 또는 rr cw 로 다시" ;; esac
+  DRIVE_STAGE=경로자동
+  DRIVE_FAST=""
+  [ "$DRIVE_MODEL" = LIMO1 ] && DRIVE_FAST="--fast"
+  say "경로 자동 생성 — 방향 $DRIVE_DIR, RViz 없이 (몇 분 걸릴 수 있다)"
+  timeout 1800 python3 real/race/tools/offline_path.py real/race/maps/exam/map.yaml \
+    --dir "$DRIVE_DIR" --model "$DRIVE_MODEL" $DRIVE_FAST 2>&1 | tee "$DRIVE_LOGS/precompute.log"
+  grep -q '^PASS ·' "$DRIVE_LOGS/precompute.log" \
+    || die "경로 자동 생성이 PASS 가 아니다 — 위 FAIL 줄을 본다. RViz 로 찍으려면 rr click"
+  say "경로 PASS · 방향 $DRIVE_DIR — 그대로 주행 준비로 넘어간다"
+fi
 if [ "$DRIVE_MAP" = exam ] && [ ! -f "$DRIVE_REPO/real/race/maps/exam/global_path.npz" ]; then
   if [ "$DRIVE_RVIZ" = 1 ]; then
     DRIVE_STAGE=RViz
