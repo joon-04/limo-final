@@ -1783,3 +1783,16 @@ inner boundary` 로 거부됐다. 시험도 제공 맵만 쓰므로 같은 모�
   미리 계산한 경로의 PASS 가 유지된다. 다른 맵이면 전처럼 옛 경로를 old_<시각>/ 으로 옮긴다.
 - 옮기는 법: `git add -f real/race/maps/exam` 로 커밋해 클론에 포함시키거나, 폴더 전체를 복사.
   로봇에서 `rr` 이 global_path.npz 를 찾으면 RViz 단계를 건너뛴다(require_ready 가 해시를 확인).
+
+## 30. 2차 리뷰 반영 (2026-12-14, c657770 기준, 실차 미검증)
+
+| 리뷰 지적 | 판단 | 조치 |
+|---|---|---|
+| 뒤 0.55 m·왼쪽 0.25 m 에서 끼어드는 차가 필터(0.26 m 차선) 안이라 빠짐 | 맞다. 위치만으로는 추돌과 끼어들기를 못 가른다 | **뒤차 필터 기본 끔** (`ignore_behind_m: -1`). 코드는 남겨 둔다(0.05 로 켬). 뒤에서 오는 차에 감속할 수 있다는 기존 동작으로 돌아간다 |
+| offline 도구가 WARN 에도 "완료" | 맞다 | `require_ready` 로 PASS 를 확인해야 성공. 아니면 FAIL·종료 코드 1·파일을 old_ 로 치움 |
+| 같은 맵에서 PASS 아닌 global_path.npz 가 남으면 rr 이 경로 단계를 건너뛰고 출발 거부 | 맞다 | `exam_map.path_ready` 추가. mc 는 같은 맵이어도 PASS 아니면 치우고, exam_drive 는 파일 존재가 아니라 PASS 여부로 경로 단계를 판단(PASS 아니면 치우고 RViz 로 다시) |
+| --dir 와 --start 가 반대면 반대 방향 경로가 PASS | 맞다 | 저장된 경로의 부호 면적으로 실제 방향을 계산해 --dir 와 다르면 FAIL |
+| 제공 맵이면 저장된 출발 자세를 AMCL 에 바로 넣고 라이다 탐색을 건너뜀 | 맞다. 미리 만든 경로면 저장된 출발점 ≠ 실제 위치 | race.launch 가 `--search-first` 를 넘겨 **라이다 탐색을 먼저** 하고, 저장된 출발 자세는 실패할 때의 예비값으로만 쓴다 |
+
+검증: 합성 맵 — 방향 충돌 FAIL, 좁은 링 WARN→FAIL(파일 치움), 정상 PASS→mc 재설치 후 path_ready True.
+`--search-first` 는 ROS 가 없어 실행 검증 못 함 — 실차 로그 `laser match: the car is at …` 로 확인.

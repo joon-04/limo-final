@@ -959,7 +959,7 @@ class RaceNodeReal(Node):
         self.dyn_steer = bool(o2.get('dynamic', {}).get('steer_around', True))
         self.dyn_same_cos = float(o2.get('dynamic', {}).get('same_dir_cos', 0.6))
         self.wall_base = float(o2.get('wall_base_m', 0.12))
-        self.ignore_behind_m = float((o2.get('dynamic', {}) or {}).get('ignore_behind_m', 0.05))
+        self.ignore_behind_m = float((o2.get('dynamic', {}) or {}).get('ignore_behind_m', -1.0))
         self.ignore_behind_side_m = float((o2.get('dynamic', {}) or {}).get('ignore_behind_side_m', 0.15))
         # Final command check budget.  12 ms fits the PRO (Orin); the LIMO1's Jetson
         # Nano runs out of it on nearly every tick ('final command trajectory timed

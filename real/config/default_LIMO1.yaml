@@ -313,7 +313,7 @@ race:
       predict_along_path: 0
       predict_along_cos: 0.8
       predict_travel_min_m: 0.3
-      ignore_behind_m: 0.05     # moving tracks this far behind the rear bumper are not braked for (-1 = off)
+      ignore_behind_m: -1.0     # OFF (12-14 review: a car cutting in from 0.25 m left was dropped). 0.05 = on
       ignore_behind_side_m: 0.15  # ... and only within half body width + this of our centreline
     blocked_creep:
       enable: 1

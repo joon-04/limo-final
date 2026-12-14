@@ -191,6 +191,8 @@ def main():
     ap.add_argument('--map-name', default='track', help='map directory under real/race/maps')
     ap.add_argument('--map-yaml', default=None, help='map yaml instead of the --map-name default')
     ap.add_argument('--initial-pose', default=None, help='x,y,yaw in the map frame')
+    ap.add_argument('--search-first', action='store_true',
+                    help='try the laser search even with --initial-pose; that pose is the fallback')
     ap.add_argument('--search-wait', type=float, default=5.0,
                     help='seconds to wait for a scan before matching it against the map')
     ap.add_argument('--hold', action='store_true',
@@ -221,7 +223,7 @@ def main():
     node = LocCheck(session.sim)
     scfg = rz.config((lcfg or {}).get('search', {}))
     search = {'ran': False}
-    if bool(scfg.get('enable', True)) and not args.initial_pose:
+    if bool(scfg.get('enable', True)) and (not args.initial_pose or args.search_first):
         search = search_start_pose(session, node, map_dir, map_yaml, scan_topic,
                                    scfg, float(args.search_wait))
         if search.get('ok'):

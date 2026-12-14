@@ -44,7 +44,10 @@ def setup(context, *a, **k):
     amcl_cmd = [sys.executable, '-u', lo.script(repo, 'real', 'race', 'localization',
                                                 'launch_amcl.py'), '--hold'] + base
     if official_start is not None:
-        amcl_cmd += ['--initial-pose=' + ','.join(map(str, official_start))]
+        # The saved official start is where the path was prepared - with a path made
+        # in advance (offline_path.py) not where the car stands now.  Let the laser
+        # search place the car first and keep the saved start only as the fallback.
+        amcl_cmd += ['--initial-pose=' + ','.join(map(str, official_start)), '--search-first']
     race_cmd = [sys.executable, '-u', lo.script(repo, 'real', 'race', 'race_node_real.py'),
                 '--laps', '0', '--stall-timeout', '0', '--timeout', timeout] + base
     if speed_cap:

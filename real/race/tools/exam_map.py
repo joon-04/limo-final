@@ -58,7 +58,14 @@ def copy_map(src, dest_dir):
     meta['image'] = image_name
     if same_map(image_path, meta, out_image, out_yaml):
         # The same map is already installed (e.g. with a path computed in advance):
-        # keep every byte, so the PASS recorded for it stays valid.
+        # keep every byte, so the PASS recorded for it stays valid - but only if it
+        # IS a valid PASS; a leftover global_path.npz from a failed build would make
+        # rr skip the path step and then refuse to drive (review 12-14).
+        if path_ready(dest_dir) is not True:
+            stale = retire_stale_path(dest_dir)
+            return {'yaml_in': yaml_path, 'image_in': image_path, 'yaml_out': out_yaml,
+                    'image_out': out_image, 'resolution': meta['resolution'],
+                    'origin': meta['origin'], 'stale': stale, 'unchanged': True}
         return {'yaml_in': yaml_path, 'image_in': image_path, 'yaml_out': out_yaml,
                 'image_out': out_image, 'resolution': meta['resolution'],
                 'origin': meta['origin'], 'stale': None, 'unchanged': True}
@@ -93,6 +100,20 @@ def same_map(image_path, meta, out_image, out_yaml):
 STALE = ('global_path.npz', '.path_session.json', 'start_pose.yaml')
 
 
+def path_ready(dest_dir):
+    """True if dest_dir holds a PASS path for exactly these map files, None if there
+    is no path at all, otherwise the reason it is not usable."""
+    if not os.path.exists(os.path.join(dest_dir, 'global_path.npz')):
+        return None
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        import map_session
+        map_session.require_ready(dest_dir)
+    except Exception as exc:  # any failure means: do not trust the file
+        return str(exc)
+    return True
+
+
 def retire_stale_path(dest_dir):
     """A new map makes the old route invalid; move it aside so rr builds a new one.
 
@@ -121,8 +142,8 @@ def main(argv=None):
     done = copy_map(args.source, dest)
     print('맵 YAML   %s -> %s' % (done['yaml_in'], done['yaml_out']))
     print('맵 이미지 %s -> %s' % (done['image_in'], done['image_out']))
-    if done.get('unchanged'):
-        print('같은 맵이 이미 설치돼 있다 — 파일과 미리 계산한 경로를 그대로 둔다')
+    if done.get('unchanged') and not done.get('stale'):
+        print('같은 맵이 이미 설치돼 있다 — 파일과 미리 계산한 경로(PASS)를 그대로 둔다')
     if done.get('stale'):
         print('이전 경로 파일 -> %s (새 맵이라 rr 이 경로를 다시 만든다)' % done['stale'])
     print('image: %s, resolution %s, origin %s'

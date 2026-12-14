@@ -76,11 +76,19 @@ def main():
     check('without the filter a rival from behind fails the dynamic check', not ok,
           '(clearance %.2f m)' % clear)
 
+    # Review 2 (12-14): 0.55 m behind, 0.25 m left, cutting in.  Inside the 0.26 m
+    # lane, so the filter (if on) would drop it - which is why it ships off.
+    cut = [T(9, 0.45, 2.25, vx=1.2, vy=-0.4)]
+    check('review 2: with the filter on, the 0.25 m cut-in is dropped (known limit)',
+          9 in ob.behind_ids(cut, pose, L, 0.05))
+    check('review 2: with the shipped setting (-1) nothing is dropped',
+          ob.behind_ids(cut, pose, L, -1.0) == set())
     here = os.path.dirname(os.path.dirname(HERE))
     for name in ('robot.yaml', 'default_LIMO1.yaml'):
         with open(os.path.join(here, 'config', name)) as fh:
             dyn = yaml.safe_load(fh)['race']['obs2']['dynamic']
-        check('%s sets ignore_behind_m' % name, float(dyn.get('ignore_behind_m', -9)) == 0.05)
+        check('%s keeps the rear filter off (ignore_behind_m < 0)' % name,
+              float(dyn.get('ignore_behind_m', 0.05)) < 0)
         check('%s sets ignore_behind_side_m' % name,
               float(dyn.get('ignore_behind_side_m', -9)) == 0.15)
     print('')

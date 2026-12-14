@@ -104,6 +104,25 @@ grep -q '^PASS' "$DRIVE_LOGS/dds_check.log" \
   || die "통신 점검 실패 — 위 MISSING 줄이 원인이다 (map_server/get_state 가 MISSING 이면 RUNBOOK 3-A 폴백으로 바꾼다)"
 say '토픽 3개 + map_server/get_state 확인'
 
+DRIVE_PATH_STATE=none
+[ "$DRIVE_MAP" = exam ] && DRIVE_PATH_STATE=$(python3 - "$DRIVE_REPO/real/race/maps/exam" <<'PYEOF' 2>/dev/null
+import os, sys
+sys.path.insert(0, os.path.join(os.getcwd(), 'real', 'race', 'tools'))
+import exam_map
+r = exam_map.path_ready(sys.argv[1])
+if r is True:
+    print('ready')
+elif r is None:
+    print('none')
+else:
+    moved = exam_map.retire_stale_path(sys.argv[1])
+    print('stale %s -> %s' % (r, moved))
+PYEOF
+)
+case "$DRIVE_PATH_STATE" in
+  ready) say '미리 만든 PASS 경로를 쓴다 — 경로 단계를 건너뛴다' ;;
+  stale*) say "쓸 수 없는 옛 경로를 치웠다 (${DRIVE_PATH_STATE#stale }) — 경로를 다시 만든다" ;;
+esac
 if [ "$DRIVE_MAP" = exam ] && [ ! -f "$DRIVE_REPO/real/race/maps/exam/global_path.npz" ]; then
   if [ "$DRIVE_RVIZ" = 1 ]; then
     DRIVE_STAGE=RViz

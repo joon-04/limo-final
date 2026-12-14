@@ -54,11 +54,22 @@ def main():
             with open(os.path.join(dest, name), 'w') as fh:
                 fh.write('precomputed')
         before = open(os.path.join(dest, 'map.yaml')).read()
+        real_ready = exam_map.path_ready
+        exam_map.path_ready = lambda d: True          # a valid PASS for this map
         done = exam_map.copy_map(src, dest)
+        exam_map.path_ready = real_ready
         check('the same map again is reported unchanged', done.get('unchanged') is True)
-        check('  and the precomputed path files stay', all(
+        check('  and a PASS path for it stays', all(
             os.path.exists(os.path.join(dest, n)) for n in exam_map.STALE))
         check('  and map.yaml keeps its bytes', open(os.path.join(dest, 'map.yaml')).read() == before)
+        check('path_ready reports a file that is not a PASS', isinstance(exam_map.path_ready(dest), str))
+        done = exam_map.copy_map(src, dest)
+        check('the same map with a path that is NOT a PASS retires it (review 12-14)',
+              bool(done.get('stale')) and not os.path.exists(os.path.join(dest, 'global_path.npz')))
+        check('path_ready is None when there is no path', exam_map.path_ready(dest) is None)
+        for name in exam_map.STALE:
+            with open(os.path.join(dest, name), 'w') as fh:
+                fh.write('precomputed')
         src2 = os.path.join(tmp, 'src2')
         write_map(src2, 'p1g', gap=True)
         done = exam_map.copy_map(src2, dest)
@@ -77,6 +88,10 @@ def main():
             check('auto start is on the track and faces %s' % d, field.is_free(x, y) and want,
                   '(%.2f, %.2f, %.2f)' % (x, y, yaw))
         offline_path.MAP_DIR = old
+        th = np.linspace(0, 2 * math.pi, 50, endpoint=False)
+        ring = np.stack([np.cos(th), np.sin(th)], 1)
+        check('loop_direction: counter-clockwise ring', offline_path.loop_direction(ring) == 'ccw')
+        check('loop_direction: clockwise ring', offline_path.loop_direction(ring[::-1]) == 'cw')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print('')

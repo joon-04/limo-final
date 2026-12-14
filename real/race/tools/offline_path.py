@@ -40,9 +40,10 @@ MAP_DIR = os.path.join(RACE, 'maps', 'exam')
 
 def auto_start(direction, body_area=0.322 * 0.220):
     free, occ, res, origin, _ = rl.load_map(os.path.join(MAP_DIR, 'map.yaml'))
-    field = rl.WallField(free, res, origin, max_dist=4.0)
+    reach = min(4.0, 0.4 * min(free.shape) * res)   # small maps: keep the EDT inside the grid
+    field = rl.WallField(free, res, origin, max_dist=reach)
     cfree, inner, _ = om._centre_topology(field, occ, body_area)
-    clear = rl.WallField(cfree, res, origin, max_dist=4.0).clear.copy()
+    clear = rl.WallField(cfree, res, origin, max_dist=reach).clear.copy()
     clear[~cfree] = -1.0
     row, col = np.unravel_index(int(np.argmax(clear)), clear.shape)
     x, y = rl.pixel_to_world(col, row, free.shape[0], res, origin)
@@ -51,6 +52,13 @@ def auto_start(direction, body_area=0.322 * 0.220):
     radial = math.atan2(y - cy, x - cx)
     yaw = radial + (math.pi / 2 if direction == 'ccw' else -math.pi / 2)
     return float(x), float(y), float(math.atan2(math.sin(yaw), math.cos(yaw)))
+
+
+def loop_direction(xy):
+    """'ccw' or 'cw' from the signed area of the closed loop (map frame, +y up)."""
+    x, y = xy[:, 0], xy[:, 1]
+    area = 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+    return 'ccw' if area > 0 else 'cw'
 
 
 def preview(path_png):
@@ -88,6 +96,9 @@ def main(argv=None):
     ap.add_argument('--fast', action='store_true')
     args = ap.parse_args(argv)
 
+    old_png = os.path.join(MAP_DIR, 'offline_preview.png')
+    if os.path.exists(old_png):
+        os.remove(old_png)
     done = exam_map.copy_map(args.src, MAP_DIR)
     print('맵 설치: %s -> %s' % (done['yaml_in'], done['yaml_out']))
     if done.get('stale'):
@@ -100,17 +111,28 @@ def main(argv=None):
         except ValueError as exc:
             print('PATH BUILD REFUSED: %s' % exc)
             return 1
-    print('출발점 x=%.3f y=%.3f yaw=%.3f rad (%s)' % (start + (args.dir,)))
+    print('출발점 x=%.3f y=%.3f yaw=%.3f rad (요청 방향 %s)' % (start + (args.dir,)))
     cmd = [sys.executable, os.path.join(RACE, 'precompute_real.py'), '--model', args.model,
            '--map-name', 'exam', '--official-start', '%.4f' % start[0], '%.4f' % start[1],
            '%.4f' % start[2]] + (['--fast'] if args.fast else [])
     rc = subprocess.call(cmd, cwd=REPO)
-    if rc != 0 or not os.path.isfile(os.path.join(MAP_DIR, 'global_path.npz')):
-        print('경로 계산 실패 (rc=%d) — 위 PATH BUILD 줄을 본다' % rc)
+    ready = exam_map.path_ready(MAP_DIR)
+    if rc != 0 or ready is not True:
+        # WARN or a refused build must not look like success (review 12-14): the
+        # race launch would refuse it on the robot.  Move the files aside.
+        moved = exam_map.retire_stale_path(MAP_DIR)
+        print('FAIL: 경로가 PASS 가 아니다 (rc=%d, %s) — 로봇으로 옮기지 않는다%s'
+              % (rc, ready, '' if not moved else '; 파일은 %s 로 치웠다' % moved))
         return rc or 1
+    got = loop_direction(np.load(os.path.join(MAP_DIR, 'global_path.npz'))['path_xy'])
+    if got != args.dir:
+        moved = exam_map.retire_stale_path(MAP_DIR)
+        print('FAIL: 저장된 경로는 %s 인데 --dir %s 를 줬다 (--start 의 각도가 반대일 수 있다). '
+              '파일은 %s 로 치웠다' % (got, args.dir, moved))
+        return 1
     preview(os.path.join(MAP_DIR, 'offline_preview.png'))
-    print('완료. 로봇으로 real/race/maps/exam 폴더 전체를 옮긴다 (map.yaml, map.pgm, '
-          'start_pose.yaml, .path_session.json, global_path.npz)')
+    print('PASS · 방향 %s 확인. 로봇으로 real/race/maps/exam 폴더 전체를 옮긴다 (map.yaml, map.pgm, '
+          'start_pose.yaml, .path_session.json, global_path.npz)' % got)
     return 0
 
 
