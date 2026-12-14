@@ -198,6 +198,16 @@ rr() {
     bash real/race/tools/exam_host.sh "$map" )
 }
 
+ex() {
+  # ex ccw | ex cw : 시험용 한 방 — 와이파이 끄고(wf) rr 방향 (bringup·경로·위치·주행 준비까지)
+  case "${1:-}" in
+    ccw|cw) ;;
+    *) echo '쓰는 법: ex ccw (반시계) 또는 ex cw (시계)' >&2; return 2 ;;
+  esac
+  wf || echo '   ex 경고: 와이파이를 끄지 못했다 — 화면 오른쪽 위에서 직접 끈다'
+  rr "$1"
+}
+
 bye() {
   limo_sc_sudo_warmup || return 1
   ( cd "$HOME" || return 1
@@ -313,7 +323,10 @@ sc() {
   cat <<'HELP'
 sp [맵폴더]  와이파이 켠 상태 1회: git pull + 기종 이미지 pull/빌드 + 맵 설치
              (폴더를 안 주면 USB·Downloads 에서 YAML+PGM 짝을 찾는다)
+ex ccw|cw    시험 한 방: 와이파이 끄기 + rr ccw|cw
+rr ccw|cw    방향 저장 + 경로 자동 생성(RViz 없이) + bringup + 주행 준비 (다음부턴 rr 만)
 rr [맵이름]  터미널 하나: 정리 -> bringup -> 통신 점검 -> 주행 (기본 exam)
+rr click     저장된 방향을 지우고 RViz 클릭 방식으로
 bye          컨테이너 제거 + .bashrc 한 줄 제거 + 저장소 폴더 삭제 (이미지는 남긴다)
 bu  호스트 bringup (리모컨 끈 상태)
 ct  limo_race 컨테이너 (로봇 내부 통신, 안에서 자동 source)
