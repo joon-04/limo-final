@@ -175,11 +175,11 @@ race:
       anchor_tol_m: 0.08
       obs_clear_m: [0.20, 0.12, 0.06]
       wall_clear_m: [0.05, 0.03, 0.02]
-      stage_speed_mps: [0.8, 0.3, 0.2]
-      speed_floor_mps: 0.3
-      speed_clear_ref_m: 0.34
+      stage_speed_mps: [0.8, 0.5, 0.35]
+      speed_floor_mps: 0.45
+      speed_clear_ref_m: 0.25
       restart_after_s: 1.0
-      creep_mps: 0.1
+      creep_mps: 0.3
       creep_obs_clear_m: 0.01
       creep_wall_clear_m: 0.0
       dyn_horizon_s: 2.5
@@ -239,7 +239,7 @@ race:
     yaw_sigma_floor_rad: 0.0175
     yaw_sigma_max_rad: 0.0698
     wall_base_m: 0.12
-    final_guard_budget_s: 0.012   # last check before /cmd_vel; Nano needs more than 12 ms
+    final_guard_budget_s: 0.04   # last check before /cmd_vel; Nano needs more than 12 ms
     wall_cap_m: 0.6
     range_from_speed:
       decel_mps2: 1.2
@@ -307,7 +307,7 @@ race:
       follow_gap_s: 0.8
       stop_hold_s: 4.0
       creep_speed_mps: 0.1
-      slow_speed_mps: 0.35
+      slow_speed_mps: 0.5
       same_dir_cos: 0.6
       steer_around: true
       predict_along_path: 0
@@ -316,7 +316,7 @@ race:
       ignore_behind_m: -1.0     # OFF (12-14 review: a car cutting in from 0.25 m left was dropped). 0.05 = on
       ignore_behind_side_m: 0.15  # ... and only within half body width + this of our centreline
     blocked_creep:
-      enable: 1
+      enable: 0
       after_s: 1.0
       speed_mps: 0.1
       scan_clear_m: 0.30

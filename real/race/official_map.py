@@ -14,7 +14,7 @@ def ignore_small_occupied_islands(field, occupied, inner_point):
     candidates = (areas <= .02 + 1e-12) & (sizes == observed)
     candidates[np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]]] = False
     col, row = rl.world_to_pixel(*inner_point, *_geometry(field))
-    candidates[labels[round(row), round(col)]] = False
+    candidates[labels[int(round(float(row))), int(round(float(col)))]] = False
     candidates[0] = False
     if not candidates.any():
         return field, []
