@@ -595,24 +595,30 @@ class PathMotion:
         return px, py
 
 
-def behind_ids(tracks, pose, body_len, margin_m):
-    """Ids of moving tracks wholly behind the car (2026-12-14).
+def behind_ids(tracks, pose, body_len, margin_m, body_wid=0.22, side_m=0.15):
+    """Ids of moving tracks directly behind the car (2026-12-14).
 
-    A track whose centre is more than half a body length + margin_m behind the
-    car's centre, measured along the car's heading, cannot be hit by driving
-    forward; one closing from behind is the other car's to avoid (rear-ending is
-    the follower's penalty).  Braking for it only invites the collision, so such
-    tracks are dropped from every dynamic check.  margin_m < 0 disables this."""
+    Ignored = the track's centre is more than half a body length + margin_m behind
+    the car's centre along its heading, AND within half the body width + side_m of
+    its centreline.  That is the rear-end case: the follower must avoid us, and
+    braking for it only invites the hit.  A track behind but off to the side (a
+    car about to pass or cut in) is kept, so the planner and the final check still
+    refuse to steer into it (review 12-14: behind-left 0.33 m, cutting in).
+    margin_m < 0 disables the filter."""
     if pose is None or margin_m < 0:
         return set()
     c, s = math.cos(pose[2]), math.sin(pose[2])
     limit = -(0.5 * float(body_len) + float(margin_m))
+    lane = 0.5 * float(body_wid) + float(side_m)
     out = set()
     for t in tracks:
         if getattr(t, 'static', False) and not getattr(t, 'motion_hint', False):
             continue
         p = t.pos()
-        if (p[0] - pose[0]) * c + (p[1] - pose[1]) * s < limit:
+        dx, dy = p[0] - pose[0], p[1] - pose[1]
+        along = dx * c + dy * s
+        lateral = -dx * s + dy * c
+        if along < limit and abs(lateral) <= lane:
             out.add(t.id)
     return out
 

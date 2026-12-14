@@ -55,9 +55,15 @@ def copy_map(src, dest_dir):
     os.makedirs(dest_dir, exist_ok=True)
     out_image = os.path.join(dest_dir, image_name)
     out_yaml = os.path.join(dest_dir, 'map.yaml')
+    meta['image'] = image_name
+    if same_map(image_path, meta, out_image, out_yaml):
+        # The same map is already installed (e.g. with a path computed in advance):
+        # keep every byte, so the PASS recorded for it stays valid.
+        return {'yaml_in': yaml_path, 'image_in': image_path, 'yaml_out': out_yaml,
+                'image_out': out_image, 'resolution': meta['resolution'],
+                'origin': meta['origin'], 'stale': None, 'unchanged': True}
     if os.path.abspath(image_path) != os.path.abspath(out_image):
         shutil.copyfile(image_path, out_image)
-    meta['image'] = image_name
     with open(out_yaml, 'w') as fh:
         try:
             yaml.safe_dump(meta, fh, default_flow_style=None, sort_keys=False,
@@ -70,6 +76,18 @@ def copy_map(src, dest_dir):
     return {'yaml_in': yaml_path, 'image_in': image_path, 'yaml_out': out_yaml,
             'image_out': out_image, 'resolution': meta['resolution'],
             'origin': meta['origin'], 'stale': stale}
+
+
+def same_map(image_path, meta, out_image, out_yaml):
+    """True if out_image has the same bytes and out_yaml the same content."""
+    try:
+        with open(image_path, 'rb') as a, open(out_image, 'rb') as b:
+            if a.read() != b.read():
+                return False
+        with open(out_yaml) as fh:
+            return yaml.safe_load(fh) == meta
+    except (OSError, yaml.YAMLError):
+        return False
 
 
 STALE = ('global_path.npz', '.path_session.json', 'start_pose.yaml')
@@ -103,6 +121,8 @@ def main(argv=None):
     done = copy_map(args.source, dest)
     print('맵 YAML   %s -> %s' % (done['yaml_in'], done['yaml_out']))
     print('맵 이미지 %s -> %s' % (done['image_in'], done['image_out']))
+    if done.get('unchanged'):
+        print('같은 맵이 이미 설치돼 있다 — 파일과 미리 계산한 경로를 그대로 둔다')
     if done.get('stale'):
         print('이전 경로 파일 -> %s (새 맵이라 rr 이 경로를 다시 만든다)' % done['stale'])
     print('image: %s, resolution %s, origin %s'

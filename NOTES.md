@@ -1767,3 +1767,19 @@ inner boundary` 로 거부됐다. 시험도 제공 맵만 쓰므로 같은 모�
   (12-13 Nano 에서 'final command trajectory timed out' 으로 계속 정지).
 - 테스트 `test_ignore_behind.py`(순수 함수). 노드 통합은 이 환경에 ROS 가 없어 실행 검증 못 함 — 실차에서
   `ignoring N moving track(s) behind the car` 로그로 확인.
+
+## 29. 뒤차 필터는 "바로 뒤"만 · 시험 경로 미리 계산 (2026-12-14, 실차 미검증)
+
+- 리뷰(코덱스): 28절의 뒤차 필터가 **뒤-옆에서 끼어드는 차**까지 지웠다. 재현: 뒤 0.50 m·왼쪽 0.33 m,
+  (1.20, -0.35) m/s 로 끼어드는 차 + 왼쪽으로 조향하는 우리 궤적 → 검사에 두면 0.75 s 뒤 충돌로 거부,
+  필터를 켜면 통과. 맞는 지적이다.
+- 수정: `behind_ids` 는 진행축으로 `-(길이/2 + 0.05)` 보다 뒤 **그리고** 우리 중심선에서
+  `폭/2 + ignore_behind_side_m(0.15)` = 0.26 m 이내(같은 차선, 추돌 상황)인 움직이는 트랙만 뺀다.
+  옆으로 비켜 있는 차는 플래너·최종 검사에 남아, 그쪽으로 조향하지 않는다. 위 재현 입력은 이제 검사에 남고 거부된다.
+- `tools/offline_path.py`: 화요일에 받은 맵으로 노트북에서(ROS 없이) 경로를 미리 만든다.
+  `python3 real/race/tools/offline_path.py <맵폴더> --dir ccw|cw` → maps/exam 설치, 출발점 자동 선택(벽에서 가장 먼
+  통로 점, 안쪽 벽 기준 방향), `precompute_real --official-start`, 미리보기 PNG. 합성 맵에서 PASS(78 s).
+- `exam_map.copy_map`(mc·sp): **같은 맵**(PGM 바이트·YAML 내용 동일)이면 아무 파일도 건드리지 않는다 →
+  미리 계산한 경로의 PASS 가 유지된다. 다른 맵이면 전처럼 옛 경로를 old_<시각>/ 으로 옮긴다.
+- 옮기는 법: `git add -f real/race/maps/exam` 로 커밋해 클론에 포함시키거나, 폴더 전체를 복사.
+  로봇에서 `rr` 이 global_path.npz 를 찾으면 RViz 단계를 건너뛴다(require_ready 가 해시를 확인).

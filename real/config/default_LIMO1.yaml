@@ -314,6 +314,7 @@ race:
       predict_along_cos: 0.8
       predict_travel_min_m: 0.3
       ignore_behind_m: 0.05     # moving tracks this far behind the rear bumper are not braked for (-1 = off)
+      ignore_behind_side_m: 0.15  # ... and only within half body width + this of our centreline
     blocked_creep:
       enable: 1
       after_s: 1.0

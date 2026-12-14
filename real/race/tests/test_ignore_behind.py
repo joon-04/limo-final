@@ -42,14 +42,18 @@ def main():
     tracks = [T(1, 0.5, 2.0),            # 0.50 m behind centre -> behind
               T(2, 0.80, 2.0),           # 0.20 m behind centre, overlaps our rear -> kept
               T(3, 1.6, 2.0),            # ahead -> kept
-              T(4, 0.7, 2.3),            # behind-left -> behind
+              T(4, 0.7, 2.3),            # behind-left, 0.3 m off our centreline -> kept
+              T(7, 0.5, 2.33, vx=1.2, vy=-0.35),  # review case: behind-left, cutting in -> kept
+              T(8, 0.4, 2.08, vx=1.0),            # directly behind, inside our lane -> ignored
               T(5, 0.2, 2.0, static=True),            # static behind -> not a moving track
               T(6, 0.2, 2.0, static=True, hint=True)]  # static with motion hint -> behind
     got = ob.behind_ids(tracks, pose, L, 0.05)
     check('a track 0.5 m behind the centre is ignored', 1 in got)
     check('a track overlapping the rear bumper is kept', 2 not in got)
     check('a track ahead is kept', 3 not in got)
-    check('a track behind and to the side is ignored', 4 in got)
+    check('a track behind but 0.3 m to the side is kept (may pass or cut in)', 4 not in got)
+    check('the review case (0.5 m behind, 0.33 m left, cutting in) is kept', 7 not in got)
+    check('a track directly behind in our lane is ignored', 8 in got)
     check('a static track is left to the static logic', 5 not in got)
     check('a static track with a motion hint behind is ignored', 6 in got)
     turned = ob.behind_ids(tracks, (1.0, 2.0, math.pi), L, 0.05)
@@ -58,6 +62,12 @@ def main():
     check('margin < 0 disables the filter', ob.behind_ids(tracks, pose, L, -1.0) == set())
     check('no pose, nothing ignored', ob.behind_ids(tracks, None, L, 0.05) == set())
 
+    # The review case: our car steers left while the rival cuts in from behind-left.
+    # It must stay in the dynamic check, which must still refuse that trajectory.
+    objs7 = np.array([(0.5, 2.33, 1.2, -0.35, 0.18, 0.5, 2.33)])
+    traj_left = [(t, 1.0 + 0.6 * t, 2.0 + 0.25 * t, 0.4) for t in np.arange(0.0, 2.01, 0.1)]
+    ok7 = ob.moving_trajectory_safety(traj_left, objs7, L, 0.22, 0.18)[0]
+    check('  and the dynamic check still refuses steering into it', not ok7)
     # A rival closing from behind at 0.9 m/s while we drive 0.5 m/s: the full
     # dynamic check says stop; after the filter there is nothing to check.
     objs = np.array([(0.45, 2.0, 0.9, 0.0, 0.18, 0.45, 2.0)])
@@ -71,6 +81,8 @@ def main():
         with open(os.path.join(here, 'config', name)) as fh:
             dyn = yaml.safe_load(fh)['race']['obs2']['dynamic']
         check('%s sets ignore_behind_m' % name, float(dyn.get('ignore_behind_m', -9)) == 0.05)
+        check('%s sets ignore_behind_side_m' % name,
+              float(dyn.get('ignore_behind_side_m', -9)) == 0.15)
     print('')
     if FAILS:
         print('%d FAILURES: %s' % (len(FAILS), ', '.join(FAILS)))

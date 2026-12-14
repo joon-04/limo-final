@@ -960,6 +960,7 @@ class RaceNodeReal(Node):
         self.dyn_same_cos = float(o2.get('dynamic', {}).get('same_dir_cos', 0.6))
         self.wall_base = float(o2.get('wall_base_m', 0.12))
         self.ignore_behind_m = float((o2.get('dynamic', {}) or {}).get('ignore_behind_m', 0.05))
+        self.ignore_behind_side_m = float((o2.get('dynamic', {}) or {}).get('ignore_behind_side_m', 0.15))
         # Final command check budget.  12 ms fits the PRO (Orin); the LIMO1's Jetson
         # Nano runs out of it on nearly every tick ('final command trajectory timed
         # out', 2026-12-13), so its config raises it.
@@ -1589,13 +1590,14 @@ class RaceNodeReal(Node):
         statics = [t for t in confirmed if t.static]
         dynamics = [t for t in confirmed if not t.static]
         motion_tracks = [t for t in confirmed if not t.static or t.motion_hint]
-        behind = ob.behind_ids(motion_tracks, pose, self.body_len, self.ignore_behind_m)
+        behind = ob.behind_ids(motion_tracks, pose, self.body_len, self.ignore_behind_m,
+                               self.body_wid, self.ignore_behind_side_m)
         if behind:
             motion_tracks = [t for t in motion_tracks if t.id not in behind]
             self.behind_ignored += 1
             if now - getattr(self, '_behind_log', 0.0) > 2.0:
                 self._behind_log = now
-                self.log('ignoring %d moving track(s) behind the car' % len(behind))
+                self.log('ignoring %d moving track(s) directly behind the car' % len(behind))
         front = [t for t in confirmed if t.id not in behind]
         self.n_tracks = len(tracks)
         self.n_static = len(statics)
