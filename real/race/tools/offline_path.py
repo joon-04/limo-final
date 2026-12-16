@@ -47,6 +47,21 @@ def auto_start(direction, body_area=0.322 * 0.220):
     clear[~cfree] = -1.0
     row, col = np.unravel_index(int(np.argmax(clear)), clear.shape)
     x, y = rl.pixel_to_world(col, row, free.shape[0], res, origin)
+    try:
+        # 12-16: start ON the centre line and face along it. The old heading,
+        # square to the line to the island's centroid, can be 45+ deg off the
+        # corridor on a non-convex island, and the path builder refuses that.
+        loop = om.centre_polyline(field, occ, body_area)
+        if loop_direction(loop) != direction:
+            loop = loop[::-1]
+        i = int(np.argmin(np.hypot(loop[:, 0] - x, loop[:, 1] - y)))
+        nxt = loop[(i + 3) % len(loop)]
+        prv = loop[(i - 3) % len(loop)]
+        yaw = math.atan2(nxt[1] - prv[1], nxt[0] - prv[0])
+        x, y = loop[i]
+        return float(x), float(y), float(yaw)
+    except (ValueError, IndexError) as exc:
+        print('   auto start: centre line unavailable (%s); using the island tangent' % exc)
     rows, cols = np.nonzero(inner)
     cx, cy = rl.pixel_to_world(cols.mean(), rows.mean(), free.shape[0], res, origin)
     radial = math.atan2(y - cy, x - cx)

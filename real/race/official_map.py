@@ -179,10 +179,14 @@ def local_obstacle_map(field, occupied, body_area_m2):
     return fixed, boxes
 
 
-def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
-    if not field.is_free(*start[:2]):
-        raise ValueError('the supplied start is outside the known free track')
+def centre_polyline(field, occupied, body_area_m2=0.322 * 0.220):
+    """The smoothed centre line of the corridor, in no particular direction."""
     free, inner, inside = _centre_topology(field, occupied, body_area_m2)
+    loop, _, _ = _centre_line(field, free, inner)
+    return loop
+
+
+def _centre_line(field, free, inner):
     centre_field = (field if np.array_equal(free, field.free)
                     else rl.WallField(free, field.resolution, field.origin, field.max_dist))
     outer = ~free & ~inner
@@ -192,12 +196,19 @@ def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
     signed = _distance(~outer, radius) - _distance(~inner, radius)
     signed[free] += 1e-6
     poly = _trace_zero(signed, field)
-
     _, ds, _ = rl.path_curvature(poly)
     points = max(40, int(float(ds.sum()) / field.resolution))
     poly = rl.resample_closed(poly, points)
     win = max(3, int(round(0.45 / field.resolution)))
     loop = rl.resample_closed(poly, points, smooth_win=win, smooth_iters=10)
+    return loop, centre_field, points
+
+
+def center_loop(field, occupied, start, body_area_m2=0.322 * 0.220):
+    if not field.is_free(*start[:2]):
+        raise ValueError('the supplied start is outside the known free track')
+    free, inner, inside = _centre_topology(field, occupied, body_area_m2)
+    loop, centre_field, points = _centre_line(field, free, inner)
     idx = int(np.argmin(np.linalg.norm(loop - start[:2], axis=1)))
     tangent, _ = rl.compute_normals(loop)
     forward = np.array([math.cos(start[2]), math.sin(start[2])])
